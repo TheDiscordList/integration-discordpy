@@ -141,9 +141,11 @@ def test_invalid_hex_is_a_rejection_not_a_crash() -> None:
     assert caught.value.code == "INVALID_SIGNATURE"
 
 
-def test_non_ascii_signature_is_a_rejection_not_a_crash() -> None:
+# aiohttp decodes a header byte that is not UTF-8 to a lone surrogate.
+@pytest.mark.parametrize("signature", ["éé", "\udcff"])
+def test_non_ascii_signature_is_a_rejection_not_a_crash(signature: str) -> None:
     with pytest.raises(WebhookError) as caught:
-        verify_webhook(BODY, f"t={int(NOW)},v1=éé", SECRET, now=now)
+        verify_webhook(BODY, f"t={int(NOW)},v1={signature}", SECRET, now=now)
     assert caught.value.code == "INVALID_SIGNATURE"
 
 

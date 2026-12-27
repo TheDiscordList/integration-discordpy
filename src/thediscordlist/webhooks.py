@@ -270,7 +270,7 @@ def verify_webhook(
     # Compare the hex strings as bytes. Decoding the signature as hex first would
     # silently truncate an invalid value, and comparing the shortened result is
     # how a `v1=zz` body turns into a crash in other SDKs.
-    if not hmac.compare_digest(provided.lower().encode(), expected.encode()):
+    if not hmac.compare_digest(provided.lower().encode(errors="replace"), expected.encode()):
         raise WebhookError("INVALID_SIGNATURE", "Webhook signature did not match.")
 
     try:
