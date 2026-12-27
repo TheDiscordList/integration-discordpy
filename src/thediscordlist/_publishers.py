@@ -87,7 +87,8 @@ class Publisher:
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._guarded(), name=f"tdl-{self.kind}")
 
-    def stop(self) -> None:
+    def stop(self, reason: str | None = None) -> None:
+        self._disabled = self._disabled or reason
         if self._task is not None:
             self._task.cancel()
             self._task = None
