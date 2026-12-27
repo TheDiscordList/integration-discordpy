@@ -273,6 +273,8 @@ it. Ten consecutive failed deliveries disable an endpoint.
 | `server.joined` | servers | `joined_at`, `user` |
 | `bot.added` | bots | `added_at`, `user` |
 | `bot.stats_reported` | bots | `guild_count`, `shard_count`, `reported_at` |
+| `post.published` | servers, bots | `title`, `excerpt`, `emoji`, `tag`, `url`, `published_at`, `user` |
+| `bot.incident_opened`, `bot.incident_updated`, `bot.incident_resolved` | bots with a status page | `incident_id`, `title`, `message`, `state`, `severity`, `cluster_id`, `automatic`, `started_at`, `resolved_at`, `status_url` |
 | `webhook.ping` | both | `message` |
 
 Every payload carries `id`, `event`, `created_at`, `listing` and `data`, and is

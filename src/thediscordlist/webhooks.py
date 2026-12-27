@@ -43,10 +43,12 @@ __all__ = [
     "MAX_BODY_BYTES",
     "SIGNATURE_HEADER",
     "BotAdded",
+    "BotIncident",
     "BotStatsReported",
     "ListingBumpReady",
     "ListingBumped",
     "ListingUpvoted",
+    "PostPublished",
     "ServerJoined",
     "WebhookContext",
     "WebhookError",
@@ -73,6 +75,10 @@ WebhookEventName = Literal[
     "server.joined",
     "bot.added",
     "bot.stats_reported",
+    "post.published",
+    "bot.incident_opened",
+    "bot.incident_updated",
+    "bot.incident_resolved",
     "webhook.ping",
 ]
 
@@ -165,6 +171,45 @@ class BotStatsReported(_Envelope):
     data: _StatsData
 
 
+class _PostData(TypedDict):
+    title: str
+    #: The start of the post as plain text.
+    excerpt: str
+    emoji: str
+    tag: str
+    url: str
+    published_at: IsoDate
+    user: WebhookUser | None
+
+
+class PostPublished(_Envelope):
+    event: Literal["post.published"]
+    data: _PostData
+
+
+class _IncidentData(TypedDict):
+    #: The same on every event about one incident.
+    incident_id: int
+    title: str
+    #: The update that was just posted.
+    message: str
+    state: Literal["investigating", "identified", "monitoring", "resolved"]
+    severity: Literal["down", "degraded", "none"]
+    #: The cluster it covers, or ``None`` for the whole bot.
+    cluster_id: int | None
+    #: True when monitoring opened it, false when the team did.
+    automatic: bool
+    started_at: IsoDate
+    resolved_at: IsoDate | None
+    #: The public status page, or ``None`` while it is switched off.
+    status_url: str | None
+
+
+class BotIncident(_Envelope):
+    event: Literal["bot.incident_opened", "bot.incident_updated", "bot.incident_resolved"]
+    data: _IncidentData
+
+
 class _PingData(TypedDict):
     message: str
 
@@ -182,6 +227,8 @@ WebhookPayload = (
     | ServerJoined
     | BotAdded
     | BotStatsReported
+    | PostPublished
+    | BotIncident
     | WebhookPing
 )
 

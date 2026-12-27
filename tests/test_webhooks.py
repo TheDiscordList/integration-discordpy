@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from typing import Any
+from typing import Any, get_args, get_type_hints
 
 import pytest
 
@@ -11,6 +11,8 @@ from thediscordlist.webhooks import (
     MAX_BODY_BYTES,
     WebhookContext,
     WebhookError,
+    WebhookEventName,
+    WebhookPayload,
     aiohttp_webhook_handler,
     asgi_webhook_app,
     verify_webhook,
@@ -98,6 +100,14 @@ def test_accepts_a_bump_ready_delivery() -> None:
     event = verify_webhook(BUMP_READY, sign(BUMP_READY), SECRET, now=now)
     assert event["event"] == "listing.bump_ready"
     assert event["data"]["ready_at"] == "2026-08-14T12:34:56+00:00"
+
+
+def test_every_event_name_has_a_typed_payload() -> None:
+    names = set(get_args(WebhookEventName))
+    typed = [get_args(get_type_hints(payload)["event"]) for payload in get_args(WebhookPayload)]
+
+    assert {"post.published", "bot.incident_opened", "bot.incident_resolved"} < names
+    assert {name for event in typed for name in event} == names
 
 
 @pytest.mark.parametrize("secret", ["", "   "])
