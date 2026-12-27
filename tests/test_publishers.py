@@ -176,6 +176,30 @@ async def test_stats_says_nothing_when_it_cannot_count() -> None:
     assert api.calls == []
 
 
+async def test_a_poster_started_before_login_waits_for_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """discord.py's wait_until_ready() raises RuntimeError until login() has run."""
+    for name in ("STATS_FIRST_DELAY", "COMMANDS_DELAY", "READY_RETRY"):
+        monkeypatch.setattr(f"thediscordlist._publishers.{name}", 0.0)
+    client = FakeClient(commands=[{"name": "ping"}])
+    attempts: list[None] = []
+
+    async def wait_until_ready() -> None:
+        attempts.append(None)
+        if len(attempts) < 4:
+            raise RuntimeError("Client has not been properly initialised.")
+
+    client.wait_until_ready = wait_until_ready  # type: ignore[method-assign]
+    api = FakeApi()
+    publishers = [StatsPublisher(make_deps(client, api)), CommandsPublisher(make_deps(client, api))]
+    for publisher in publishers:
+        publisher.start()
+    await asyncio.sleep(0.05)
+    for publisher in publishers:
+        publisher.stop()
+
+    assert {path.rsplit("/", 1)[1] for path, _, _ in api.calls} == {"stats", "commands"}
+
+
 # -- heartbeat --------------------------------------------------------------
 
 

@@ -43,6 +43,8 @@ HEARTBEAT_OUT_OF_BAND_DELAY = 1.0
 COMMANDS_DELAY = 10.0
 COMMANDS_RETRY = 300.0
 
+READY_RETRY = 1.0
+
 #: The Gold tier is derived per request from Stripe, so it can flip mid-run.
 PLAN_REPROBE = 1800.0
 
@@ -67,6 +69,16 @@ class Deps:
     #: The Discord *application* id, as a string.
     bot_id: str
     on_auth_failure: Callable[[], None] | None = None
+
+
+async def _wait_until_ready(client: Any) -> None:
+    """discord.py raises before login, and `autopost` may start ahead of it."""
+    while True:
+        try:
+            await client.wait_until_ready()
+            return
+        except RuntimeError:
+            await asyncio.sleep(READY_RETRY)
 
 
 class Publisher:
@@ -258,7 +270,7 @@ class StatsPublisher(Publisher):
         self._last: tuple[int, int] | None = None
 
     async def _prime(self) -> None:
-        await self._d.client.wait_until_ready()
+        await _wait_until_ready(self._d.client)
         await asyncio.sleep(STATS_FIRST_DELAY)
 
     async def _tick(self) -> float:
@@ -436,7 +448,7 @@ class CommandsPublisher(Publisher):
         try:
             if not self._d.topology.is_stats_publisher:
                 return  # global commands are identical in every process
-            await self._d.client.wait_until_ready()
+            await _wait_until_ready(self._d.client)
             await asyncio.sleep(COMMANDS_DELAY)
             while True:
                 if not _worth_retrying(await self._publish()):
