@@ -114,8 +114,8 @@ Get the token from your bot's manage page → **API** tab.
 - **Requests** time out after 10s and get three attempts, backing off
   1s · 2ⁿ (capped at 30s, jittered to 50–100%) and never past the publisher's
   next run. Only network errors, `408`, `425`, `429` and `5xx` are retried. A
-  `429` waits out `Retry-After` or `X-RateLimit-Reset` — 60s when neither is
-  sent, never more than an hour.
+  `429` waits out `Retry-After`, or `X-RateLimit-Reset` when that is missing —
+  60s when neither is sent, never more than an hour.
 - **Webhooks:** a signature more than 300s from now is rejected. The handlers
   cap the body at 1 MiB and give your callback 8s before answering `202`.
 
