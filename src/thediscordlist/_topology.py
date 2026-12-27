@@ -154,7 +154,10 @@ def collect_shards(client: Any, topology: Topology) -> list[dict[str, Any]]:
     if shards is None:  # a plain, unsharded Client
         shard_id = topology.shard_ids[0] if topology.shard_ids else 0
         latency = float(getattr(client, "latency", float("nan")))
-        return [_shard_entry(shard_id, latency, closed, ready, per_shard[shard_id])]
+        # is_ready() stays true while the library reconnects; the socket does not.
+        ws = getattr(client, "ws", None)
+        up = ready and (ws is None or ws.open)
+        return [_shard_entry(shard_id, latency, closed, up, per_shard[shard_id])]
 
     entries: list[dict[str, Any]] = []
     for shard_id in sorted({*local_shard_ids(client), *shards}):

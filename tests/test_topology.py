@@ -97,6 +97,15 @@ def test_a_shard_mid_reconnect_reports_connecting_not_disconnected() -> None:
     assert statuses == ["ready", "connecting"]
 
 
+def test_a_plain_client_mid_reconnect_reports_connecting() -> None:
+    """is_ready() stays true through a reconnect, so only the socket gives it away."""
+    client = FakeClient(guilds=3)
+    client.ws = type("Socket", (), {"open": False})()  # type: ignore[attr-defined]
+    entry = collect_shards(client, detect_topology(client))[0]
+    assert entry["status"] == "connecting"
+    assert "guilds" not in entry
+
+
 def test_only_a_closed_client_reports_disconnected() -> None:
     client = FakeClient(shard_count=2, shards={0: FakeShard(0), 1: FakeShard(1)}, closed=True)
     statuses = [s["status"] for s in collect_shards(client, detect_topology(client))]
