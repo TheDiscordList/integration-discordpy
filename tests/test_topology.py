@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+
+import pytest
+
 from conftest import FakeClient, FakeShard
 from thediscordlist._topology import (
     MAX_LATENCY_MS,
@@ -186,6 +190,18 @@ async def test_the_callback_wins_and_may_be_async() -> None:
 
     assert await measure_server_count(client, topology, total) == 4321
     assert await measure_server_count(client, topology, lambda: 99) == 99
+
+
+async def test_a_callback_that_hangs_yields_no_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("thediscordlist._topology.SERVER_COUNT_TIMEOUT", 0.01)
+    client = FakeClient()
+
+    async def total() -> int:
+        await asyncio.sleep(60)
+        return 1
+
+    count = measure_server_count(client, detect_topology(client), total)
+    assert await asyncio.wait_for(count, 1) is None
 
 
 async def test_the_callback_is_not_asked_on_a_process_that_is_not_elected() -> None:
