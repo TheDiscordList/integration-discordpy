@@ -474,6 +474,25 @@ async def test_a_403_silences_the_heartbeat_until_the_reprobe() -> None:
     assert (await heartbeat._beat(manual=False)).ok
 
 
+async def test_a_manual_beat_that_gets_past_a_403_puts_the_loop_back_on_schedule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Left asleep until the reprobe, the site would read the silence as an outage."""
+    monkeypatch.setattr("thediscordlist._publishers.HEARTBEAT_OUT_OF_BAND_GAP", 0.0)
+    monkeypatch.setattr("thediscordlist._publishers.HEARTBEAT_OUT_OF_BAND_DELAY", 0.01)
+    api = FakeApi(Outcome("plan", 403))
+    heartbeat = HeartbeatPublisher(make_deps(FakeClient(), api))
+    heartbeat.start()
+    await asyncio.sleep(0.01)
+
+    assert (await heartbeat.post()).ok
+    await asyncio.sleep(0.1)
+
+    assert len(api.calls) == 3  # the 403, the manual beat and a scheduled one
+    assert (await heartbeat._tick()) < 60
+    heartbeat.stop()
+
+
 async def test_a_404_never_reads_as_a_bad_token(caplog: pytest.LogCaptureFixture) -> None:
     stats = StatsPublisher(make_deps(FakeClient(), FakeApi(Outcome("config", 404))))
 

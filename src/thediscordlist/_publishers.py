@@ -143,6 +143,10 @@ class Publisher:
 
     def _react(self, outcome: Outcome) -> PostResult:
         if outcome.kind == "ok":
+            if time.monotonic() < self._suspended_until:
+                # A manual post got past the 403, and the loop sleeps until the reprobe.
+                self._suspended_until = 0.0
+                self._changed.set()
             log.debug("[thediscordlist] %s posted (%s)", self.kind, outcome.status)
             return PostResult(True, outcome.status)
 
@@ -288,7 +292,7 @@ class StatsPublisher(Publisher):
                 return PostResult(False, None, "disabled")
 
             now = time.monotonic()
-            if now < self._suspended_until:
+            if not manual and now < self._suspended_until:
                 return PostResult(False, None, "plan")
             # A hard monotonic floor. A join storm, a mass reconnect and a manual
             # post_stats() all route through it.
@@ -377,7 +381,7 @@ class HeartbeatPublisher(Publisher):
         async with self._lock:
             if not manual and self._disabled is not None:
                 return PostResult(False, None, "disabled")
-            if time.monotonic() < self._suspended_until:
+            if not manual and time.monotonic() < self._suspended_until:
                 return PostResult(False, None, "plan")
             cluster_count = self._d.topology.cluster_count
             if cluster_count is None:
