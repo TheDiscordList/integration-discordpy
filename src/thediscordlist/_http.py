@@ -154,13 +154,15 @@ class ApiClient:
             )
 
         try:
-            async with self._session.post(f"{self._base_url}{path}", json=body) as response:
+            async with self._session.post(
+                f"{self._base_url}{path}", json=body, allow_redirects=False
+            ) as response:
                 # Always read the body inside the context manager, or the
                 # connection is returned to the pool unread.
                 # A proxy's error page need not be UTF-8, and this client never raises.
                 text = await response.text(errors="replace")
                 status, headers = response.status, response.headers
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as error:
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as error:
             return Outcome("transient", error=error)
 
         try:

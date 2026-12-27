@@ -229,6 +229,29 @@ async def test_a_body_that_is_not_utf8_does_not_raise(
     assert (outcome.kind, outcome.status) == ("transient", 502)
 
 
+async def test_a_redirect_is_not_followed(
+    server: Server, make_client: Callable[[], ApiClient]
+) -> None:
+    """A 302 turns the POST into a GET, whose 200 would count as a success."""
+    server.reply(web.Response(status=307, headers={"location": "/api/landing"}))
+    client = make_client()
+
+    outcome = await client.post("/bots/1/stats", {}, next_tick=0)
+    await client.close()
+
+    assert (outcome.kind, outcome.status) == ("transient", 307)
+    assert len(server.requests) == 1
+
+
+async def test_a_token_that_is_not_a_valid_header_is_a_failure_not_an_exception(
+    server: Server,
+) -> None:
+    client = ApiClient("tok\nen", server.base_url, "tests/1.0")
+
+    assert (await client.post("/bots/1/stats", {}, next_tick=0)).kind == "transient"
+    await client.close()
+
+
 async def test_the_session_can_be_closed_twice(
     server: Server, make_client: Callable[[], ApiClient]
 ) -> None:
