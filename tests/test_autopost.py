@@ -203,6 +203,17 @@ async def test_a_401_stops_every_publisher() -> None:
     await poster.close()
 
 
+async def test_a_manual_post_restarts_a_loop_that_a_401_elsewhere_stopped() -> None:
+    poster = Autoposter(FakeClient(), FakeApi())  # type: ignore[arg-type]
+    poster.start()
+    poster._on_auth_failure()
+
+    assert (await poster.post_heartbeat()).ok
+    assert poster._heartbeat is not None
+    assert poster._heartbeat._task is not None
+    await poster.close()
+
+
 async def test_publishers_can_be_switched_off_individually() -> None:
     client = FakeClient()
     poster = Autoposter(client, FakeApi(), heartbeat=False, commands=False)  # type: ignore[arg-type]

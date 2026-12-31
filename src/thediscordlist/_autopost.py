@@ -166,7 +166,7 @@ class Autoposter:
         """A 401 is fatal for every publisher, not just the one that saw it."""
         for publisher in (self._stats, self._heartbeat, self._commands):
             if publisher is not None:
-                publisher.stop()
+                publisher.stop("unauthorized")
 
     # -- manual posts -------------------------------------------------------
 

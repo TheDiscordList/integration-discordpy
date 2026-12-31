@@ -1,5 +1,19 @@
 # thediscordlist
 
+## Unreleased
+
+### Patch Changes
+
+- A `post_heartbeat()` or `post_stats()` during a `403` pause is sent instead of answering `"plan"`, and one that gets through puts its loop back on schedule. The heartbeat used to stay quiet for up to 30 minutes after an upgrade, which the status page showed as an outage.
+- A `401` stops every publisher, and a manual post now restarts the loop of each one, not only of the publisher that got the `401`.
+- Stats and commands wait for the login when the poster starts before it, instead of ending at once on discord.py's `RuntimeError`.
+- An unsharded bot that lost its gateway connection reports `connecting` instead of `ready`.
+- A `server_count` callback gets 30 seconds to answer. One that hung used to end stats, and `post_stats()` with it, until a restart.
+- A `429` waits for `Retry-After` and reads `X-RateLimit-Reset` only without it, so a slow host clock cannot stretch the wait.
+- Redirects are no longer followed, and a token with a line break in it is a failed post rather than an exception out of `post_*()`.
+- A webhook signature header that is not UTF-8 is rejected with `401` instead of raising.
+- Adds the `post.published` (`PostPublished`) and `bot.incident_opened`, `bot.incident_updated` and `bot.incident_resolved` (`BotIncident`) webhook events.
+
 ## 0.3.0
 
 ### Minor Changes

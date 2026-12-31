@@ -43,6 +43,8 @@ HEARTBEAT_OUT_OF_BAND_DELAY = 1.0
 COMMANDS_DELAY = 10.0
 COMMANDS_RETRY = 300.0
 
+READY_RETRY = 1.0
+
 #: The Gold tier is derived per request from Stripe, so it can flip mid-run.
 PLAN_REPROBE = 1800.0
 
@@ -69,6 +71,16 @@ class Deps:
     on_auth_failure: Callable[[], None] | None = None
 
 
+async def _wait_until_ready(client: Any) -> None:
+    """discord.py raises before login, and `autopost` may start ahead of it."""
+    while True:
+        try:
+            await client.wait_until_ready()
+            return
+        except RuntimeError:
+            await asyncio.sleep(READY_RETRY)
+
+
 class Publisher:
     """Shared plumbing: one task, one lock, one error taxonomy."""
 
@@ -87,7 +99,8 @@ class Publisher:
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._guarded(), name=f"tdl-{self.kind}")
 
-    def stop(self) -> None:
+    def stop(self, reason: str | None = None) -> None:
+        self._disabled = self._disabled or reason
         if self._task is not None:
             self._task.cancel()
             self._task = None
@@ -142,6 +155,10 @@ class Publisher:
 
     def _react(self, outcome: Outcome) -> PostResult:
         if outcome.kind == "ok":
+            if time.monotonic() < self._suspended_until:
+                # A manual post got past the 403, and the loop sleeps until the reprobe.
+                self._suspended_until = 0.0
+                self._changed.set()
             log.debug("[thediscordlist] %s posted (%s)", self.kind, outcome.status)
             return PostResult(True, outcome.status)
 
@@ -253,7 +270,7 @@ class StatsPublisher(Publisher):
         self._last: tuple[int, int] | None = None
 
     async def _prime(self) -> None:
-        await self._d.client.wait_until_ready()
+        await _wait_until_ready(self._d.client)
         await asyncio.sleep(STATS_FIRST_DELAY)
 
     async def _tick(self) -> float:
@@ -287,7 +304,7 @@ class StatsPublisher(Publisher):
                 return PostResult(False, None, "disabled")
 
             now = time.monotonic()
-            if now < self._suspended_until:
+            if not manual and now < self._suspended_until:
                 return PostResult(False, None, "plan")
             # A hard monotonic floor. A join storm, a mass reconnect and a manual
             # post_stats() all route through it.
@@ -376,7 +393,7 @@ class HeartbeatPublisher(Publisher):
         async with self._lock:
             if not manual and self._disabled is not None:
                 return PostResult(False, None, "disabled")
-            if time.monotonic() < self._suspended_until:
+            if not manual and time.monotonic() < self._suspended_until:
                 return PostResult(False, None, "plan")
             cluster_count = self._d.topology.cluster_count
             if cluster_count is None:
@@ -431,7 +448,7 @@ class CommandsPublisher(Publisher):
         try:
             if not self._d.topology.is_stats_publisher:
                 return  # global commands are identical in every process
-            await self._d.client.wait_until_ready()
+            await _wait_until_ready(self._d.client)
             await asyncio.sleep(COMMANDS_DELAY)
             while True:
                 if not _worth_retrying(await self._publish()):

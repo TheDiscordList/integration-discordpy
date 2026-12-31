@@ -229,6 +229,29 @@ async def test_a_body_that_is_not_utf8_does_not_raise(
     assert (outcome.kind, outcome.status) == ("transient", 502)
 
 
+async def test_a_redirect_is_not_followed(
+    server: Server, make_client: Callable[[], ApiClient]
+) -> None:
+    """A 302 turns the POST into a GET, whose 200 would count as a success."""
+    server.reply(web.Response(status=307, headers={"location": "/api/landing"}))
+    client = make_client()
+
+    outcome = await client.post("/bots/1/stats", {}, next_tick=0)
+    await client.close()
+
+    assert (outcome.kind, outcome.status) == ("transient", 307)
+    assert len(server.requests) == 1
+
+
+async def test_a_token_that_is_not_a_valid_header_is_a_failure_not_an_exception(
+    server: Server,
+) -> None:
+    client = ApiClient("tok\nen", server.base_url, "tests/1.0")
+
+    assert (await client.post("/bots/1/stats", {}, next_tick=0)).kind == "transient"
+    await client.close()
+
+
 async def test_the_session_can_be_closed_twice(
     server: Server, make_client: Callable[[], ApiClient]
 ) -> None:
@@ -245,24 +268,25 @@ def test_backoff_grows_and_is_jittered_into_the_upper_half() -> None:
     assert backoff(20, lambda: 1.0) == pytest.approx(30.0)  # capped
 
 
-async def test_a_429_reset_header_beats_a_short_retry_after(
-    server: Server, make_client: Callable[[], ApiClient]
+@pytest.mark.parametrize(("retry_after", "expected"), [("30", 30), (None, 1800)])
+async def test_a_429_reads_the_reset_header_only_without_a_retry_after(
+    server: Server,
+    make_client: Callable[[], ApiClient],
+    retry_after: str | None,
+    expected: float,
 ) -> None:
-    """Laravel sends an absolute unix reset; the later of the two wins."""
-    server.reply(
-        web.json_response(
-            {},
-            status=429,
-            headers={"retry-after": "1", "x-ratelimit-reset": str(int(time.time()) + 120)},
-        )
-    )
+    """Laravel's reset is an absolute unix time, so a slow host clock puts it far away."""
+    headers = {"x-ratelimit-reset": str(int(time.time()) + 1800)}
+    if retry_after is not None:
+        headers["retry-after"] = retry_after
+    server.reply(web.json_response({}, status=429, headers=headers))
     client = make_client()
 
     await client.post("/bots/1/stats", {}, next_tick=1)
     remaining = client._rate_limited_until - time.monotonic()
     await client.close()
 
-    assert 110 < remaining < 125
+    assert expected - 5 < remaining < expected + 5
 
 
 async def test_a_429_is_retried_once_its_window_lifts_before_the_next_tick(

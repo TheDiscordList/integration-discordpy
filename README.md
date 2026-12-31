@@ -114,8 +114,8 @@ Get the token from your bot's manage page → **API** tab.
 - **Requests** time out after 10s and get three attempts, backing off
   1s · 2ⁿ (capped at 30s, jittered to 50–100%) and never past the publisher's
   next run. Only network errors, `408`, `425`, `429` and `5xx` are retried. A
-  `429` waits out `Retry-After` or `X-RateLimit-Reset` — 60s when neither is
-  sent, never more than an hour.
+  `429` waits out `Retry-After`, or `X-RateLimit-Reset` when that is missing —
+  60s when neither is sent, never more than an hour.
 - **Webhooks:** a signature more than 300s from now is rejected. The handlers
   cap the body at 1 MiB and give your callback 8s before answering `202`.
 
@@ -249,14 +249,16 @@ that has already parsed the JSON has destroyed the bytes the signature covers.
 ```python
 async def on_event(event, ctx):
     if event["event"] == "listing.upvoted":
-        user = event["data"]["user"]
-        await bot.get_channel(CHANNEL).send(f"{user['username']} voted! 💜")
+        user = event["data"]["user"]  # None when the vote had no user
+        name = user["username"] if user else "Someone"
+        await bot.get_channel(CHANNEL).send(f"{name} voted! 💜")
 ```
 
 `ctx.delivery` is stable across all five attempts — use it as an idempotency
-key, for example `redis.set(ctx.delivery, 1, ex=86400, nx=True)`. A manual
-"redeliver" from the web UI deliberately mints a new id, so it is not dropped
-as a duplicate.
+key: skip a delivery you have stored, and store it after the work
+(`redis.set(ctx.delivery, 1, ex=86400)`). Stored before, a handler that raises
+would have its retry dropped as a duplicate. A manual "redeliver" from the web
+UI deliberately mints a new id, so it is not dropped.
 
 **Always return without raising for event names you do not recognise**, and
 never special-case `webhook.ping` into a failure: a disabled endpoint is probed
@@ -273,6 +275,8 @@ it. Ten consecutive failed deliveries disable an endpoint.
 | `server.joined` | servers | `joined_at`, `user` |
 | `bot.added` | bots | `added_at`, `user` |
 | `bot.stats_reported` | bots | `guild_count`, `shard_count`, `reported_at` |
+| `post.published` | servers, bots | `title`, `excerpt`, `emoji`, `tag`, `url`, `published_at`, `user` |
+| `bot.incident_opened`, `bot.incident_updated`, `bot.incident_resolved` | bots with a status page | `incident_id`, `title`, `message`, `state`, `severity`, `cluster_id`, `automatic`, `started_at`, `resolved_at`, `status_url` |
 | `webhook.ping` | both | `message` |
 
 Every payload carries `id`, `event`, `created_at`, `listing` and `data`, and is
@@ -302,12 +306,13 @@ carry the things worth acting on: a rejected token, a missing plan, a
   suspends and reprobes every 30 minutes rather than disabling: the plan is
   checked per request, so a bot can gain it mid-run.
 - **Rate limits are shared.** Stats and commands share 60 requests a minute per
-  IP, heartbeats get 120. A `429` suspends stats and commands together for the
-  `Retry-After` window; heartbeats bypass it, because a stale number beats a
-  false "down" on your status page.
+  bot, heartbeats have a limit of their own. A `429` suspends stats and
+  commands together for the `Retry-After` window; heartbeats bypass it, because
+  a stale number beats a false "down" on your status page.
 - **`404` never means "bad token".** It means the id is unknown or belongs to a
   server listing, and only that publisher is disabled. A `401` disables all
-  three. A manual `post_*()` re-arms a disabled publisher.
+  three. A manual `post_*()` re-arms a disabled publisher, but the token is read
+  once: with a new one, `close()` the poster and call `autopost()` again.
 - **An empty command list is never sent** unless `post_empty_commands=True`:
   posting `[]` clears the listing's commands.
 
@@ -336,8 +341,8 @@ Each release:
    version from there.
 2. Move the `Unreleased` notes in `CHANGELOG.md` under that version.
 3. Commit, then tag and push: `git tag v0.1.0 && git push origin main v0.1.0`.
-   The tag must equal `__version__` with a `v` prefix; the workflow publishes
-   whatever the build produces and does not compare the two.
+   The tag must equal `__version__` with a `v` prefix and be on `main`; the
+   workflow stops when either is not so.
 4. The **Release** workflow runs `uv build` and uploads with
    `pypa/gh-action-pypi-publish`. Check
    [pypi.org/project/thediscordlist](https://pypi.org/project/thediscordlist/).

@@ -13,6 +13,7 @@ reports no server count at all rather than a wrong one.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import os
@@ -26,6 +27,7 @@ log = logging.getLogger("thediscordlist")
 
 #: The API caps `latency_ms` here; a gateway ping over ten minutes is not a reading.
 MAX_LATENCY_MS = 600_000
+SERVER_COUNT_TIMEOUT = 30.0
 
 ShardStatus = Literal["ready", "connecting", "resuming", "disconnected"]
 TopologyKind = Literal["single", "sharded", "multi-process", "custom"]
@@ -154,7 +156,10 @@ def collect_shards(client: Any, topology: Topology) -> list[dict[str, Any]]:
     if shards is None:  # a plain, unsharded Client
         shard_id = topology.shard_ids[0] if topology.shard_ids else 0
         latency = float(getattr(client, "latency", float("nan")))
-        return [_shard_entry(shard_id, latency, closed, ready, per_shard[shard_id])]
+        # is_ready() stays true while the library reconnects; the socket does not.
+        ws = getattr(client, "ws", None)
+        up = ready and (ws is None or ws.open)
+        return [_shard_entry(shard_id, latency, closed, up, per_shard[shard_id])]
 
     entries: list[dict[str, Any]] = []
     for shard_id in sorted({*local_shard_ids(client), *shards}):
@@ -193,7 +198,8 @@ async def measure_server_count(
         try:
             value = server_count()
             if isawaitable(value):
-                value = await value
+                # A store that hangs would otherwise hold the lock for good.
+                value = await asyncio.wait_for(value, SERVER_COUNT_TIMEOUT)
         except Exception:
             log.exception("[thediscordlist] server_count callback raised")
             return None

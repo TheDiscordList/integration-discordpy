@@ -14,7 +14,7 @@ import json
 import logging
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -57,7 +57,7 @@ def backoff(attempt: int, rand: Callable[[], float] = random.random) -> float:
     return min(2.0**attempt, 30.0) * (0.5 + rand() * 0.5)
 
 
-def _classify(status: int, body: Any, retry_after: str | None) -> Outcome:
+def _classify(status: int, body: Any, retry_after: float) -> Outcome:
     """Server-side precedence is 404 -> 429 -> 401 -> 422 -> 403/409 -> 200.
 
     Gates fire *after* validation, so plan state is only inferable from a clean
@@ -74,7 +74,7 @@ def _classify(status: int, body: Any, retry_after: str | None) -> Outcome:
     if status in (404, 409):
         return Outcome("config", status)
     if status == 429:
-        return Outcome("throttled", 429, retry_after=_seconds(retry_after) or RATE_LIMIT_DEFAULT)
+        return Outcome("throttled", 429, retry_after=retry_after)
     # Retrying the same request cannot turn any other 4xx into a success.
     if 400 <= status < 500 and status not in (408, 425):
         return Outcome("payload", status, body)
@@ -87,6 +87,12 @@ def _seconds(value: str | None) -> float:
     except (TypeError, ValueError):
         return 0.0
     return parsed if parsed > 0 else 0.0
+
+
+def _retry_after(headers: Mapping[str, str]) -> float:
+    # The reset is an absolute unix time, which a slow host clock would stretch.
+    until_reset = _seconds(headers.get("x-ratelimit-reset")) - time.time()
+    return _seconds(headers.get("retry-after")) or max(until_reset, 0.0) or RATE_LIMIT_DEFAULT
 
 
 class ApiClient:
@@ -148,13 +154,15 @@ class ApiClient:
             )
 
         try:
-            async with self._session.post(f"{self._base_url}{path}", json=body) as response:
+            async with self._session.post(
+                f"{self._base_url}{path}", json=body, allow_redirects=False
+            ) as response:
                 # Always read the body inside the context manager, or the
                 # connection is returned to the pool unread.
                 # A proxy's error page need not be UTF-8, and this client never raises.
                 text = await response.text(errors="replace")
                 status, headers = response.status, response.headers
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as error:
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as error:
             return Outcome("transient", error=error)
 
         try:
@@ -162,13 +170,11 @@ class ApiClient:
         except ValueError:
             parsed = text
 
-        outcome = _classify(status, parsed, headers.get("retry-after"))
+        outcome = _classify(status, parsed, _retry_after(headers))
         if outcome.kind == "throttled":
-            reset = _seconds(headers.get("x-ratelimit-reset"))
-            until = max(outcome.retry_after, reset - time.time() if reset else 0.0)
             limited_until = (
                 time.monotonic()
-                + min(until, MAX_RATE_LIMIT_WAIT)
+                + min(outcome.retry_after, MAX_RATE_LIMIT_WAIT)
                 + random.uniform(0.0, RATE_LIMIT_JITTER)
             )
             if heartbeat:

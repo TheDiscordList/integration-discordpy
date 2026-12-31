@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+
+import pytest
+
 from conftest import FakeClient, FakeShard
 from thediscordlist._topology import (
     MAX_LATENCY_MS,
@@ -97,6 +101,15 @@ def test_a_shard_mid_reconnect_reports_connecting_not_disconnected() -> None:
     assert statuses == ["ready", "connecting"]
 
 
+def test_a_plain_client_mid_reconnect_reports_connecting() -> None:
+    """is_ready() stays true through a reconnect, so only the socket gives it away."""
+    client = FakeClient(guilds=3)
+    client.ws = type("Socket", (), {"open": False})()  # type: ignore[attr-defined]
+    entry = collect_shards(client, detect_topology(client))[0]
+    assert entry["status"] == "connecting"
+    assert "guilds" not in entry
+
+
 def test_only_a_closed_client_reports_disconnected() -> None:
     client = FakeClient(shard_count=2, shards={0: FakeShard(0), 1: FakeShard(1)}, closed=True)
     statuses = [s["status"] for s in collect_shards(client, detect_topology(client))]
@@ -177,6 +190,18 @@ async def test_the_callback_wins_and_may_be_async() -> None:
 
     assert await measure_server_count(client, topology, total) == 4321
     assert await measure_server_count(client, topology, lambda: 99) == 99
+
+
+async def test_a_callback_that_hangs_yields_no_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("thediscordlist._topology.SERVER_COUNT_TIMEOUT", 0.01)
+    client = FakeClient()
+
+    async def total() -> int:
+        await asyncio.sleep(60)
+        return 1
+
+    count = measure_server_count(client, detect_topology(client), total)
+    assert await asyncio.wait_for(count, 1) is None
 
 
 async def test_the_callback_is_not_asked_on_a_process_that_is_not_elected() -> None:

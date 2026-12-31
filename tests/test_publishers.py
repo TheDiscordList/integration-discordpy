@@ -176,6 +176,30 @@ async def test_stats_says_nothing_when_it_cannot_count() -> None:
     assert api.calls == []
 
 
+async def test_a_poster_started_before_login_waits_for_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """discord.py's wait_until_ready() raises RuntimeError until login() has run."""
+    for name in ("STATS_FIRST_DELAY", "COMMANDS_DELAY", "READY_RETRY"):
+        monkeypatch.setattr(f"thediscordlist._publishers.{name}", 0.0)
+    client = FakeClient(commands=[{"name": "ping"}])
+    attempts: list[None] = []
+
+    async def wait_until_ready() -> None:
+        attempts.append(None)
+        if len(attempts) < 4:
+            raise RuntimeError("Client has not been properly initialised.")
+
+    client.wait_until_ready = wait_until_ready  # type: ignore[method-assign]
+    api = FakeApi()
+    publishers = [StatsPublisher(make_deps(client, api)), CommandsPublisher(make_deps(client, api))]
+    for publisher in publishers:
+        publisher.start()
+    await asyncio.sleep(0.05)
+    for publisher in publishers:
+        publisher.stop()
+
+    assert {path.rsplit("/", 1)[1] for path, _, _ in api.calls} == {"stats", "commands"}
+
+
 # -- heartbeat --------------------------------------------------------------
 
 
@@ -472,6 +496,25 @@ async def test_a_403_silences_the_heartbeat_until_the_reprobe() -> None:
 
     heartbeat._suspended_until = 0.0
     assert (await heartbeat._beat(manual=False)).ok
+
+
+async def test_a_manual_beat_that_gets_past_a_403_puts_the_loop_back_on_schedule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Left asleep until the reprobe, the site would read the silence as an outage."""
+    monkeypatch.setattr("thediscordlist._publishers.HEARTBEAT_OUT_OF_BAND_GAP", 0.0)
+    monkeypatch.setattr("thediscordlist._publishers.HEARTBEAT_OUT_OF_BAND_DELAY", 0.01)
+    api = FakeApi(Outcome("plan", 403))
+    heartbeat = HeartbeatPublisher(make_deps(FakeClient(), api))
+    heartbeat.start()
+    await asyncio.sleep(0.01)
+
+    assert (await heartbeat.post()).ok
+    await asyncio.sleep(0.1)
+
+    assert len(api.calls) == 3  # the 403, the manual beat and a scheduled one
+    assert (await heartbeat._tick()) < 60
+    heartbeat.stop()
 
 
 async def test_a_404_never_reads_as_a_bad_token(caplog: pytest.LogCaptureFixture) -> None:
