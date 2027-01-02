@@ -56,7 +56,7 @@ Issues = "https://github.com/TheDiscordList/integration-discordpy/issues"
 Changelog = "https://github.com/TheDiscordList/integration-discordpy/blob/main/CHANGELOG.md"
 
 [dependency-groups]
-dev = ["pytest>=9.2", "pytest-asyncio>=1.4", "ruff>=0.17.4", "mypy>=2.4.1"]
+dev = ["pytest>=9.2", "pytest-asyncio>=1.5", "ruff>=0.17.8", "mypy>=2.5"]
 
 [tool.uv]
 conflicts = [[{ extra = "discordpy" }, { extra = "pycord" }]]
